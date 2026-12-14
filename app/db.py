@@ -42,6 +42,12 @@ def _parse_seed_people(raw: str):
     return entries
 
 
+def _ensure_column(conn: sqlite3.Connection, table: str, column: str, col_def: str):
+    cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    if column not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {col_def}")
+
+
 def init_db():
     with get_conn() as conn:
         conn.executescript(
@@ -89,6 +95,7 @@ def init_db():
                 traveler_ids_json TEXT NOT NULL DEFAULT '[]',
                 weather_json TEXT NOT NULL DEFAULT '{}',
                 status TEXT NOT NULL DEFAULT 'active', -- active, completed
+                version INTEGER NOT NULL DEFAULT 1,
                 created_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
 
@@ -98,7 +105,10 @@ def init_db():
                 name TEXT NOT NULL,
                 bag_type TEXT NOT NULL DEFAULT 'checked', -- checked, carry_on, personal, car
                 color TEXT NOT NULL DEFAULT '#475569',
-                owner_name TEXT NOT NULL DEFAULT ''
+                owner_name TEXT NOT NULL DEFAULT '',
+                icon TEXT NOT NULL DEFAULT '🧳',
+                tag_code TEXT NOT NULL DEFAULT '',
+                notes TEXT NOT NULL DEFAULT ''
             );
 
             CREATE TABLE IF NOT EXISTS trip_items (
@@ -118,8 +128,37 @@ def init_db():
                 notes TEXT NOT NULL DEFAULT '',
                 unused_after_trip INTEGER NOT NULL DEFAULT 0
             );
+
+            CREATE TABLE IF NOT EXISTS trip_item_allocations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                trip_item_id INTEGER NOT NULL REFERENCES trip_items(id) ON DELETE CASCADE,
+                bag_id INTEGER NOT NULL REFERENCES trip_bags(id) ON DELETE CASCADE,
+                quantity INTEGER NOT NULL DEFAULT 1,
+                UNIQUE(trip_item_id, bag_id)
+            );
             """
         )
+
+        # Idempotent schema migrations for upgrading existing v1 databases in place
+        _ensure_column(conn, "trips", "version", "INTEGER NOT NULL DEFAULT 1")
+        _ensure_column(conn, "trip_bags", "icon", "TEXT NOT NULL DEFAULT '🧳'")
+        _ensure_column(conn, "trip_bags", "tag_code", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "trip_bags", "notes", "TEXT NOT NULL DEFAULT ''")
+
+        # Migrate any legacy single-bag assignments into trip_item_allocations
+        legacy_rows = conn.execute(
+            """
+            SELECT ti.id, ti.bag_id, ti.quantity
+            FROM trip_items ti
+            LEFT JOIN trip_item_allocations a ON a.trip_item_id = ti.id
+            WHERE ti.bag_id IS NOT NULL AND a.id IS NULL
+            """
+        ).fetchall()
+        for r in legacy_rows:
+            conn.execute(
+                "INSERT OR IGNORE INTO trip_item_allocations (trip_item_id, bag_id, quantity) VALUES (?, ?, ?)",
+                (r["id"], r["bag_id"], max(1, r["quantity"])),
+            )
 
         # Optional env-based traveler seeding (never hardcodes personal names in git)
         count = conn.execute("SELECT COUNT(*) FROM people").fetchone()[0]

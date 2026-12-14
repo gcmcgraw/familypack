@@ -15,7 +15,10 @@
       <span>🧳</span>
       <span>FamilyPack</span>
     </div>
-    <span id="offlineBadge" class="offline-badge">Offline Mode</span>
+    <div class="header-badges">
+      <span id="liveBadge" class="live-badge"><span class="live-dot"></span><span id="liveBadgeText">Live</span></span>
+      <span id="offlineBadge" class="offline-badge">Offline Mode</span>
+    </div>
   </header>
 
   <main class="container">
@@ -110,9 +113,12 @@
       <div id="activeBagBar" class="active-bag-bar no-print">
         <div class="label-row">
           <span>🎒 Currently Packing Into (auto-tags checked items):</span>
-          <button id="openAddBagBtn" class="btn btn-secondary btn-sm">+ Bag</button>
+          <div style="display:flex;gap:6px;">
+            <button id="openAddBagBtn" class="btn btn-secondary btn-sm">+ Bag</button>
+          </div>
         </div>
         <div id="activeBagPills" class="chip-row"></div>
+        <div id="activeBagHint" style="font-size:0.75rem;color:var(--primary-dark);margin-top:6px;"></div>
       </div>
 
       <!-- Filter Tabs -->
@@ -144,10 +150,10 @@
         <h3 style="margin:0 0 10px;font-size:1rem;">Add Traveler</h3>
         <form id="addPersonForm" class="grid-2">
           <label class="field">Name
-            <input type="text" id="personName" placeholder="e.g., Grandma" required />
+            <input type="text" id="personName" placeholder="e.g., Alex" required />
           </label>
           <label class="field">Role
-            <input type="text" id="personRole" placeholder="e.g., Guest, Kid" required />
+            <input type="text" id="personRole" placeholder="e.g., Parent, Child" required />
           </label>
           <label class="field">Age Group (drives default items)
             <select id="personAgeGroup">
@@ -253,40 +259,70 @@
     </section>
   </main>
 
-  <!-- Modal: Bag Quick-Picker -->
+  <!-- Modal: Split / Assign Bags -->
   <div id="bagPickerModal" class="modal-backdrop">
     <div class="modal">
-      <h3 style="margin:0 0 8px;">Assign Bag</h3>
-      <p id="bagPickerItemTitle" style="margin:0 0 12px;color:var(--muted);font-size:0.88rem;"></p>
+      <h3 style="margin:0 0 4px;">Assign or Split Across Bags</h3>
+      <p id="bagPickerItemTitle" style="margin:0 0 6px;color:var(--muted);font-size:0.88rem;"></p>
+      <div id="splitSummaryBar" style="font-size:0.82rem;font-weight:700;padding:7px 10px;border-radius:8px;background:#f0fdfa;color:var(--primary-dark);margin-bottom:10px;"></div>
       <div id="bagPickerOptions" style="display:flex;flex-direction:column;gap:8px;"></div>
-      <div style="margin-top:14px;text-align:right;">
-        <button class="btn btn-secondary btn-sm" onclick="closeModal('bagPickerModal')">Close</button>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;gap:8px;">
+        <button class="btn btn-danger btn-sm" id="clearAllocationsBtn">Clear All</button>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-secondary btn-sm" onclick="closeModal('bagPickerModal')">Cancel</button>
+          <button class="btn btn-primary btn-sm" id="saveAllocationsBtn">Save Bags</button>
+        </div>
       </div>
     </div>
   </div>
 
-  <!-- Modal: Add Bag -->
-  <div id="addBagModal" class="modal-backdrop">
+  <!-- Modal: Add / Edit Bag -->
+  <div id="bagFormModal" class="modal-backdrop">
     <div class="modal">
-      <h3 style="margin:0 0 10px;">Add Bag to Trip</h3>
-      <form id="addBagForm" style="display:flex;flex-direction:column;gap:10px;">
+      <h3 id="bagFormTitle" style="margin:0 0 10px;">Add Bag to Trip</h3>
+      <form id="bagForm" style="display:flex;flex-direction:column;gap:10px;">
+        <input type="hidden" id="editBagId" value="" />
         <label class="field">Bag Name
-          <input type="text" id="newBagName" placeholder="e.g., Blue Hard-Shell Suitcase" required />
+          <input type="text" id="bagNameInput" placeholder="e.g., Large Navy Suitcase" required />
         </label>
-        <label class="field">Bag Type
-          <select id="newBagType">
-            <option value="checked">Checked Suitcase</option>
-            <option value="carry_on">Carry-On Roller / Duffel</option>
-            <option value="personal">Personal Item / Backpack / Diaper Bag</option>
-            <option value="car">Car / Trunk Bag</option>
-          </select>
+        <div class="grid-2">
+          <label class="field">Bag Type
+            <select id="bagTypeInput">
+              <option value="checked">Checked Suitcase</option>
+              <option value="carry_on">Carry-On Roller / Duffel</option>
+              <option value="personal">Personal Item / Backpack / Diaper Bag</option>
+              <option value="car">Car / Trunk Bag</option>
+            </select>
+          </label>
+          <label class="field">Short Tag / Ribbon Code
+            <input type="text" id="bagTagCodeInput" placeholder="e.g., CHK-1, BLUE-TAG" maxlength="16" />
+          </label>
+        </div>
+        <label class="field">Physical Description (helps spot the right bag)
+          <input type="text" id="bagNotesInput" placeholder="e.g., Hard-shell navy with neon green luggage strap" />
         </label>
-        <label class="field">Color Tag
-          <input type="color" id="newBagColor" value="#0f766e" style="height:38px;width:100%;" />
+        <div>
+          <div style="font-size:0.82rem;font-weight:600;color:var(--muted);">Bag Icon</div>
+          <div id="bagIconPicker" class="icon-picker">
+            <button type="button" class="icon-opt selected" data-icon="🧳">🧳</button>
+            <button type="button" class="icon-opt" data-icon="🎒">🎒</button>
+            <button type="button" class="icon-opt" data-icon="💼">💼</button>
+            <button type="button" class="icon-opt" data-icon="🍼">🍼</button>
+            <button type="button" class="icon-opt" data-icon="👜">👜</button>
+            <button type="button" class="icon-opt" data-icon="🧺">🧺</button>
+            <button type="button" class="icon-opt" data-icon="🚗">🚗</button>
+            <button type="button" class="icon-opt" data-icon="📦">📦</button>
+          </div>
+        </div>
+        <label class="field">Color Tag (match physical ribbon or luggage tag)
+          <input type="color" id="bagColorInput" value="#0f766e" style="height:38px;width:100%;" />
         </label>
-        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px;">
-          <button type="button" class="btn btn-secondary" onclick="closeModal('addBagModal')">Cancel</button>
-          <button type="submit" class="btn btn-primary">Add Bag</button>
+        <div style="display:flex;gap:8px;justify-content:space-between;margin-top:6px;">
+          <button type="button" id="deleteBagBtn" class="btn btn-danger btn-sm hidden">Delete Bag</button>
+          <div style="display:flex;gap:8px;margin-left:auto;">
+            <button type="button" class="btn btn-secondary" onclick="closeModal('bagFormModal')">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="saveBagBtn">Save Bag</button>
+          </div>
         </div>
       </form>
     </div>

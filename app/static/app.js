@@ -1,4 +1,4 @@
-// FamilyPack PWA Frontend
+// FamilyPack PWA Frontend (v2 — Split Quantities, Enhanced Bag IDs, Live SSE Sync)
 
 const state = {
   view: 'trips',
@@ -9,6 +9,9 @@ const state = {
   activeBagId: null, // Sticky bag ID for auto-tagging on check-off
   activeFilter: 'all', // 'all', 'by_bag', 'last_minute', 'house_prep', 'Shared', or person_name
   pickerItemId: null,
+  selectedBagIcon: '🧳',
+  eventSource: null,
+  lastLocalMutationAt: 0,
 };
 
 const QUEUE_KEY = 'familypack_offline_queue';
@@ -25,19 +28,97 @@ function updateOnlineStatus() {
   const badge = document.getElementById('offlineBadge');
   if (!navigator.onLine) {
     badge.classList.add('show');
+    disconnectLiveSync();
   } else {
     badge.classList.remove('show');
     flushOfflineQueue();
+    if (state.view === 'trip-detail' && state.currentTrip) {
+      connectLiveSync(state.currentTrip.id);
+    }
   }
 }
 window.addEventListener('online', updateOnlineStatus);
 window.addEventListener('offline', updateOnlineStatus);
+
+// Refresh active trip when unlocking phone / returning to PWA tab
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && state.view === 'trip-detail' && state.currentTrip && navigator.onLine) {
+    loadTripDetail(state.currentTrip.id, { preserveScroll: true });
+    connectLiveSync(state.currentTrip.id);
+  }
+});
+
+// ---------- Live Multi-User Sync (SSE) ----------
+
+function setLiveBadge(mode) {
+  const badge = document.getElementById('liveBadge');
+  const text = document.getElementById('liveBadgeText');
+  if (!badge) return;
+  if (mode === 'off') {
+    badge.classList.remove('show', 'reconnecting');
+    return;
+  }
+  badge.classList.add('show');
+  if (mode === 'connected') {
+    badge.classList.remove('reconnecting');
+    text.textContent = 'Live';
+  } else {
+    badge.classList.add('reconnecting');
+    text.textContent = 'Syncing…';
+  }
+}
+
+function disconnectLiveSync() {
+  if (state.eventSource) {
+    state.eventSource.close();
+    state.eventSource = null;
+  }
+  setLiveBadge('off');
+}
+
+function connectLiveSync(tripId) {
+  disconnectLiveSync();
+  if (!navigator.onLine || typeof EventSource === 'undefined') return;
+
+  setLiveBadge('reconnecting');
+  const es = new EventSource(`/api/trips/${tripId}/events`);
+  state.eventSource = es;
+
+  es.onopen = () => setLiveBadge('connected');
+
+  es.onmessage = async (ev) => {
+    try {
+      const msg = JSON.parse(ev.data);
+      if (msg.event === 'connected') {
+        setLiveBadge('connected');
+        if (state.currentTrip && msg.version > (state.currentTrip.version || 0)) {
+          await loadTripDetail(tripId, { preserveScroll: true });
+        }
+        return;
+      }
+      if (state.currentTrip && msg.version > (state.currentTrip.version || 0)) {
+        const isRemote = Date.now() - state.lastLocalMutationAt > 1200;
+        await loadTripDetail(tripId, { preserveScroll: true });
+        if (isRemote) showToast('Synced update from another device');
+      }
+    } catch {
+      // Ignore malformed/keepalive chunks
+    }
+  };
+
+  es.onerror = () => {
+    setLiveBadge('reconnecting');
+  };
+}
 
 async function api(url, opts = {}) {
   const config = {
     headers: { 'Content-Type': 'application/json' },
     ...opts,
   };
+  if (opts.method && opts.method !== 'GET') {
+    state.lastLocalMutationAt = Date.now();
+  }
   try {
     const res = await fetch(url, config);
     if (!res.ok) throw new Error(await res.text());
@@ -68,7 +149,7 @@ async function flushOfflineQueue() {
   localStorage.setItem(QUEUE_KEY, JSON.stringify(remaining));
   if (remaining.length === 0) {
     showToast('Offline changes synced!');
-    if (state.currentTrip) loadTripDetail(state.currentTrip.id);
+    if (state.currentTrip) loadTripDetail(state.currentTrip.id, { preserveScroll: true });
   }
 }
 
@@ -92,6 +173,7 @@ function escapeHtml(s) {
 
 function switchView(name) {
   state.view = name;
+  if (name !== 'trip-detail') disconnectLiveSync();
   ['trips', 'trip-detail', 'people', 'catalog'].forEach((v) => {
     document.getElementById(`view-${v}`).classList.toggle('hidden', v !== name);
   });
@@ -103,6 +185,7 @@ function switchView(name) {
   if (name === 'people') loadPeople();
   if (name === 'catalog') loadCatalog();
 }
+window.switchView = switchView;
 
 document.querySelectorAll('nav.bottom-nav button').forEach((btn) => {
   btn.addEventListener('click', () => switchView(btn.dataset.nav));
@@ -262,6 +345,7 @@ async function loadTrips() {
 window.openTrip = async (tripId) => {
   await loadTripDetail(tripId);
   switchView('trip-detail');
+  connectLiveSync(tripId);
 };
 
 window.duplicateTrip = async (tripId) => {
@@ -292,12 +376,14 @@ document.getElementById('refreshWeatherBtn').addEventListener('click', async () 
   showToast(added ? `Forecast updated! Added ${added} new weather item(s).` : 'Forecast updated!');
 });
 
-async function loadTripDetail(tripId) {
+async function loadTripDetail(tripId, opts = {}) {
+  const y = opts.preserveScroll ? window.scrollY : 0;
   state.currentTrip = await api(`/api/trips/${tripId}`);
   if (state.activeBagId && !state.currentTrip.bags.some((b) => b.id === state.activeBagId)) {
     state.activeBagId = null;
   }
   renderTripDetail();
+  if (opts.preserveScroll) window.scrollTo(0, y);
 }
 
 function personColor(name) {
@@ -305,6 +391,14 @@ function personColor(name) {
   if (found) return found.color;
   if (name === 'Shared') return '#475569';
   return '#0f766e';
+}
+
+function bagItemCount(bagId) {
+  if (!state.currentTrip) return 0;
+  return state.currentTrip.items.reduce((acc, it) => {
+    const a = (it.allocations || []).find((x) => x.bag_id === bagId);
+    return acc + (a ? 1 : 0);
+  }, 0);
 }
 
 function renderTripDetail() {
@@ -353,20 +447,32 @@ function renderTripDetail() {
     `<button class="bag-pill ${state.activeBagId === null ? 'active-target' : ''}" onclick="setActiveBag(null)">No Auto-Tag</button>` +
     t.bags
       .map((b) => {
-        const count = t.items.filter((i) => i.bag_id === b.id).length;
+        const count = bagItemCount(b.id);
         return `<button class="bag-pill ${state.activeBagId === b.id ? 'active-target' : ''}" onclick="setActiveBag(${b.id})">
           <span class="dot" style="background:${escapeHtml(b.color)}"></span>
-          ${escapeHtml(b.name)} (${count})
+          <span>${escapeHtml(b.icon || '🧳')}</span>
+          ${b.tag_code ? `<span class="tag-code">${escapeHtml(b.tag_code)}</span>` : ''}
+          <span>${escapeHtml(b.name)} (${count})</span>
         </button>`;
       })
       .join('');
 
+  const activeBag = t.bags.find((b) => b.id === state.activeBagId);
+  const hintEl = document.getElementById('activeBagHint');
+  if (activeBag) {
+    hintEl.innerHTML = `Active: <b>${escapeHtml(activeBag.icon || '🧳')} ${escapeHtml(activeBag.name)}</b>${activeBag.notes ? ` — ${escapeHtml(activeBag.notes)}` : ''} <a href="#" onclick="event.preventDefault();openEditBag(${activeBag.id})" style="color:var(--primary);font-weight:700;margin-left:6px;">Edit Bag</a>`;
+  } else {
+    hintEl.textContent = 'Tip: Pick a bag above to auto-tag items as you check them off, or tap any item’s bag pill to split quantities.';
+  }
+
   // Quick Add Person dropdown
   const qSel = document.getElementById('quickItemPerson');
+  const prevSel = qSel.value;
   const travelerNames = [...new Set(t.items.map((i) => i.person_name).filter((n) => n !== 'Shared' && n !== 'House Prep'))];
   qSel.innerHTML =
     `<option value="Shared">Shared</option>` +
     state.people.map((p) => `<option value="${escapeHtml(p.name)}" data-pid="${p.id}">${escapeHtml(p.name)}</option>`).join('');
+  if (prevSel) qSel.value = prevSel;
 
   // Filter Tabs
   const tabs = [
@@ -400,31 +506,50 @@ window.setFilter = (f) => {
   renderTripDetail();
 };
 
-function renderItemRow(it) {
-  const bagAssigned = it.bag_id && it.bag_name;
-  const carryOnViolation = it.must_be_carry_on && it.bag_type === 'checked';
+function renderItemBagChips(it) {
+  if (it.stage === 'house_prep') return '';
+  const allocs = it.allocations || [];
+  if (!allocs.length) {
+    return `<div class="bag-chips-col"><button class="bag-assign-btn" onclick="openBagPicker(${it.id})">+ Bag</button></div>`;
+  }
+  const pills = allocs
+    .map((a) => {
+      const qtyPart = it.quantity > 1 || allocs.length > 1 ? ` ×${a.quantity}` : '';
+      const label = a.bag_tag_code ? `<span class="tag-code">${escapeHtml(a.bag_tag_code)}</span>` : escapeHtml(a.bag_name);
+      return `<button class="bag-assign-btn assigned" style="background:${escapeHtml(a.bag_color)};border-color:${escapeHtml(a.bag_color)}" onclick="openBagPicker(${it.id})" title="${escapeHtml(a.bag_name)}">
+        <span>${escapeHtml(a.bag_icon || '🧳')}</span> ${label}${qtyPart}
+      </button>`;
+    })
+    .join('');
+  return `<div class="bag-chips-col">${pills}</div>`;
+}
+
+function renderItemRow(it, opts = {}) {
+  const allocQty = it.allocated_qty || 0;
+  const isPartial = !it.is_packed && allocQty > 0 && allocQty < it.quantity;
+  const qtyDisplay = opts.bagQtyOverride
+    ? `<span style="color:var(--primary);font-weight:700;">×${opts.bagQtyOverride}</span> <small style="color:var(--muted)">(of ${it.quantity})</small>`
+    : it.quantity > 1
+    ? `<span style="color:var(--primary);font-weight:700;">×${it.quantity}</span>`
+    : '';
+
   return `<div class="item-row ${it.is_packed ? 'packed' : ''}">
     <input type="checkbox" class="item-check" ${it.is_packed ? 'checked' : ''} onchange="togglePack(${it.id}, this.checked)" />
     <div class="item-main">
       <div class="item-name">
-        ${escapeHtml(it.name)} ${it.quantity > 1 ? `<span style="color:var(--primary);font-weight:700;">×${it.quantity}</span>` : ''}
+        ${escapeHtml(it.name)} ${qtyDisplay}
       </div>
       <div class="item-meta">
         <span class="badge badge-person" style="background:${personColor(it.person_name)}">${escapeHtml(it.person_name)}</span>
+        ${isPartial ? `<span class="badge badge-partial">${allocQty}/${it.quantity} packed</span>` : ''}
         ${it.is_contingency ? '<span class="badge badge-carryon">✈️ Delay Backup</span>' : ''}
         ${it.must_be_carry_on ? '<span class="badge badge-carryon">Carry-On Only</span>' : ''}
-        ${carryOnViolation ? '<span class="badge badge-warn">⚠️ In Checked Bag!</span>' : ''}
+        ${it.carry_on_violation ? '<span class="badge badge-warn">⚠️ In Checked Bag!</span>' : ''}
         ${it.stage === 'last_minute' ? '<span class="badge" style="background:#e0e7ff;color:#3730a3;">Morning-Of</span>' : ''}
         ${it.notes ? `<span>${escapeHtml(it.notes)}</span>` : ''}
       </div>
     </div>
-    ${
-      it.stage !== 'house_prep'
-        ? `<button class="bag-assign-btn ${bagAssigned ? 'assigned' : ''}" style="${bagAssigned ? `background:${escapeHtml(it.bag_color)};border-color:${escapeHtml(it.bag_color)}` : ''}" onclick="openBagPicker(${it.id})">
-            ${bagAssigned ? `🎒 ${escapeHtml(it.bag_name)}` : '+ Bag'}
-          </button>`
-        : ''
-    }
+    ${renderItemBagChips(it)}
   </div>`;
 }
 
@@ -433,25 +558,54 @@ function renderTripItems() {
   const container = document.getElementById('tripItemsContainer');
 
   if (state.activeFilter === 'by_bag') {
-    const groups = [];
-    for (const b of t.bags) {
-      const items = t.items.filter((i) => i.bag_id === b.id);
-      groups.push({ title: `${b.name} (${b.bag_type.replace('_', ' ')})`, color: b.color, items });
-    }
-    const unassigned = t.items.filter((i) => !i.bag_id && i.stage !== 'house_prep');
-    groups.push({ title: 'Not Yet Assigned to a Bag', color: '#94a3b8', items: unassigned });
-
-    container.innerHTML = groups
-      .map(
-        (g) => `<div class="card">
-          <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
-            <span class="dot" style="background:${escapeHtml(g.color)};width:12px;height:12px;"></span>
-            <h3 style="margin:0;font-size:1rem;">${escapeHtml(g.title)} <small style="color:var(--muted)">(${g.items.length})</small></h3>
+    const bagCards = t.bags.map((b) => {
+      const entries = [];
+      for (const it of t.items) {
+        const a = (it.allocations || []).find((x) => x.bag_id === b.id);
+        if (a) entries.push({ item: it, qty: a.quantity });
+      }
+      return `<div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px;">
+          <div>
+            <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+              <span class="dot" style="background:${escapeHtml(b.color)};width:12px;height:12px;"></span>
+              <span style="font-size:1.1rem;">${escapeHtml(b.icon || '🧳')}</span>
+              <h3 style="margin:0;font-size:1rem;">${escapeHtml(b.name)}</h3>
+              ${b.tag_code ? `<span class="tag-code">${escapeHtml(b.tag_code)}</span>` : ''}
+              <small style="color:var(--muted)">(${b.bag_type.replace('_', ' ')} • ${entries.length} item${entries.length === 1 ? '' : 's'})</small>
+            </div>
+            ${b.notes ? `<div style="font-size:0.8rem;color:var(--muted);margin-top:3px;">${escapeHtml(b.notes)}</div>` : ''}
           </div>
-          ${g.items.length ? g.items.map(renderItemRow).join('') : '<div style="font-size:0.84rem;color:var(--muted);">No items in this bag yet.</div>'}
-        </div>`
-      )
-      .join('');
+          <button class="btn btn-secondary btn-sm no-print" onclick="openEditBag(${b.id})">Edit</button>
+        </div>
+        ${
+          entries.length
+            ? entries.map((e) => renderItemRow(e.item, { bagQtyOverride: e.item.quantity > 1 && e.qty !== e.item.quantity ? e.qty : null })).join('')
+            : '<div style="font-size:0.84rem;color:var(--muted);">No items packed in this bag yet.</div>'
+        }
+      </div>`;
+    });
+
+    // Unallocated or partially unallocated items
+    const unassigned = t.items.filter((i) => i.stage !== 'house_prep' && (i.allocated_qty || 0) < i.quantity);
+    bagCards.push(`<div class="card">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+        <span class="dot" style="background:#94a3b8;width:12px;height:12px;"></span>
+        <h3 style="margin:0;font-size:1rem;">Not Yet Assigned to a Bag <small style="color:var(--muted)">(${unassigned.length})</small></h3>
+      </div>
+      ${
+        unassigned.length
+          ? unassigned
+              .map((it) => {
+                const rem = Math.max(1, it.quantity - (it.allocated_qty || 0));
+                return renderItemRow(it, { bagQtyOverride: (it.allocated_qty || 0) > 0 ? rem : null });
+              })
+              .join('')
+          : '<div style="font-size:0.84rem;color:var(--muted);">Every item is assigned to a bag!</div>'
+      }
+    </div>`);
+
+    container.innerHTML = bagCards.join('');
     return;
   }
 
@@ -464,7 +618,6 @@ function renderTripItems() {
     filtered = t.items.filter((i) => i.person_name === state.activeFilter);
   }
 
-  // Group by category
   const byCat = {};
   for (const it of filtered) {
     if (!byCat[it.category]) byCat[it.category] = [];
@@ -481,7 +634,7 @@ function renderTripItems() {
     .map(
       (cat) => `<div class="card">
         <h3 style="margin:0 0 8px;font-size:0.98rem;color:var(--primary-dark);">${escapeHtml(cat)}</h3>
-        ${byCat[cat].map(renderItemRow).join('')}
+        ${byCat[cat].map((it) => renderItemRow(it)).join('')}
       </div>`
     )
     .join('');
@@ -493,22 +646,11 @@ window.togglePack = async (itemId, checked) => {
   if (!item) return;
 
   const payload = { is_packed: checked };
-  // Auto-stamp with Active Bag when checking off (unless it's house_prep or already assigned)
-  if (checked && state.activeBagId && item.stage !== 'house_prep' && !item.bag_id) {
+  if (checked && state.activeBagId && item.stage !== 'house_prep' && (item.allocated_qty || 0) < item.quantity) {
     payload.bag_id = state.activeBagId;
   }
 
-  // Optimistic local update
   item.is_packed = checked ? 1 : 0;
-  if (payload.bag_id) {
-    const b = t.bags.find((x) => x.id === payload.bag_id);
-    if (b) {
-      item.bag_id = b.id;
-      item.bag_name = b.name;
-      item.bag_type = b.bag_type;
-      item.bag_color = b.color;
-    }
-  }
   renderTripDetail();
 
   const updated = await api(`/api/trips/${t.id}/items/${itemId}`, {
@@ -522,61 +664,208 @@ window.togglePack = async (itemId, checked) => {
   }
 };
 
+// ---------- Split / Assign Bags Modal ----------
+
+function updateSplitSummary() {
+  const t = state.currentTrip;
+  const item = t.items.find((i) => i.id === state.pickerItemId);
+  if (!item) return;
+  const inputs = [...document.querySelectorAll('.split-qty-input')];
+  const assigned = inputs.reduce((s, el) => s + Math.max(0, Number(el.value) || 0), 0);
+  const remaining = item.quantity - assigned;
+  const bar = document.getElementById('splitSummaryBar');
+  if (remaining > 0) {
+    bar.textContent = `Need: ${item.quantity}  •  Assigned: ${assigned}  •  Remaining: ${remaining}`;
+    bar.style.background = '#ffedd5';
+    bar.style.color = '#9a3412';
+  } else if (remaining === 0) {
+    bar.textContent = `All ${item.quantity} assigned across bags ✓`;
+    bar.style.background = '#dcfce7';
+    bar.style.color = '#166534';
+  } else {
+    bar.textContent = `Assigned ${assigned} (extra ${Math.abs(remaining)} above ${item.quantity})`;
+    bar.style.background = '#e0e7ff';
+    bar.style.color = '#3730a3';
+  }
+}
+
+window.stepSplitQty = (bagId, delta) => {
+  const input = document.getElementById(`split-bag-${bagId}`);
+  if (!input) return;
+  input.value = Math.max(0, (Number(input.value) || 0) + delta);
+  updateSplitSummary();
+};
+
+window.putRemainingInBag = (bagId) => {
+  const item = state.currentTrip.items.find((i) => i.id === state.pickerItemId);
+  if (!item) return;
+  const inputs = [...document.querySelectorAll('.split-qty-input')];
+  const others = inputs
+    .filter((el) => Number(el.dataset.bagId) !== bagId)
+    .reduce((s, el) => s + Math.max(0, Number(el.value) || 0), 0);
+  const input = document.getElementById(`split-bag-${bagId}`);
+  if (input) {
+    input.value = Math.max(0, item.quantity - others);
+    updateSplitSummary();
+  }
+};
+
 window.openBagPicker = (itemId) => {
   const t = state.currentTrip;
   const item = t.items.find((i) => i.id === itemId);
   if (!item) return;
   state.pickerItemId = itemId;
-  document.getElementById('bagPickerItemTitle').textContent = `${item.name} (${item.person_name})`;
+  document.getElementById('bagPickerItemTitle').textContent = `${item.name} (${item.person_name}) — Quantity: ${item.quantity}`;
+
+  const existingMap = {};
+  for (const a of item.allocations || []) existingMap[a.bag_id] = a.quantity;
+
   const opts = document.getElementById('bagPickerOptions');
-  opts.innerHTML =
-    t.bags
-      .map(
-        (b) => `<button class="btn btn-secondary" style="justify-content:flex-start;" onclick="assignBagToItem(${itemId}, ${b.id})">
-          <span class="dot" style="background:${escapeHtml(b.color)}"></span>
-          <span>${escapeHtml(b.name)} <small style="color:var(--muted)">(${b.bag_type.replace('_', ' ')})</small></span>
-        </button>`
-      )
-      .join('') +
-    `<button class="btn btn-danger btn-sm" onclick="assignBagToItem(${itemId}, null)">Clear Bag Assignment</button>`;
+  opts.innerHTML = t.bags
+    .map((b) => {
+      const val = existingMap[b.id] || 0;
+      return `<div class="split-row">
+        <div class="split-bag-info">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-weight:700;font-size:0.88rem;">
+            <span class="dot" style="background:${escapeHtml(b.color)}"></span>
+            <span>${escapeHtml(b.icon || '🧳')}</span>
+            <span>${escapeHtml(b.name)}</span>
+            ${b.tag_code ? `<span class="tag-code">${escapeHtml(b.tag_code)}</span>` : ''}
+          </div>
+          <div style="font-size:0.74rem;color:var(--muted);">${escapeHtml(b.notes || b.bag_type.replace('_', ' '))}</div>
+        </div>
+        <div class="split-controls">
+          <button type="button" class="stepper-btn" onclick="stepSplitQty(${b.id}, -1)">−</button>
+          <input type="number" id="split-bag-${b.id}" class="split-qty-input" data-bag-id="${b.id}" min="0" value="${val}" oninput="updateSplitSummary()" />
+          <button type="button" class="stepper-btn" onclick="stepSplitQty(${b.id}, 1)">+</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="putRemainingInBag(${b.id})">Rest</button>
+        </div>
+      </div>`;
+    })
+    .join('');
+
+  updateSplitSummary();
   openModal('bagPickerModal');
 };
+window.updateSplitSummary = updateSplitSummary;
 
-window.assignBagToItem = async (itemId, bagId) => {
+document.getElementById('saveAllocationsBtn').addEventListener('click', async () => {
   const t = state.currentTrip;
-  const payload = bagId === null ? { clear_bag: true } : { bag_id: bagId, is_packed: true };
-  const updated = await api(`/api/trips/${t.id}/items/${itemId}`, {
-    method: 'PATCH',
-    body: JSON.stringify(payload),
+  const itemId = state.pickerItemId;
+  const allocations = [...document.querySelectorAll('.split-qty-input')]
+    .map((el) => ({ bag_id: Number(el.dataset.bagId), quantity: Math.max(0, Number(el.value) || 0) }))
+    .filter((a) => a.quantity > 0);
+
+  const updated = await api(`/api/trips/${t.id}/items/${itemId}/allocations`, {
+    method: 'PUT',
+    body: JSON.stringify({ allocations }),
   });
   closeModal('bagPickerModal');
   if (updated) {
     const item = t.items.find((i) => i.id === itemId);
     if (item) Object.assign(item, updated);
     if (updated.warning) showToast(updated.warning, true);
+    else showToast('Bag split saved!');
     renderTripDetail();
   }
+});
+
+document.getElementById('clearAllocationsBtn').addEventListener('click', async () => {
+  const t = state.currentTrip;
+  const itemId = state.pickerItemId;
+  const updated = await api(`/api/trips/${t.id}/items/${itemId}/allocations`, {
+    method: 'PUT',
+    body: JSON.stringify({ allocations: [] }),
+  });
+  closeModal('bagPickerModal');
+  if (updated) {
+    const item = t.items.find((i) => i.id === itemId);
+    if (item) Object.assign(item, updated);
+    renderTripDetail();
+    showToast('Bag assignments cleared');
+  }
+});
+
+// ---------- Add / Edit Bag Modal ----------
+
+document.querySelectorAll('#bagIconPicker .icon-opt').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#bagIconPicker .icon-opt').forEach((b) => b.classList.remove('selected'));
+    btn.classList.add('selected');
+    state.selectedBagIcon = btn.dataset.icon;
+  });
+});
+
+function selectBagIcon(icon) {
+  state.selectedBagIcon = icon || '🧳';
+  document.querySelectorAll('#bagIconPicker .icon-opt').forEach((b) => {
+    b.classList.toggle('selected', b.dataset.icon === state.selectedBagIcon);
+  });
+}
+
+document.getElementById('openAddBagBtn').addEventListener('click', () => {
+  document.getElementById('bagFormTitle').textContent = 'Add Bag to Trip';
+  document.getElementById('editBagId').value = '';
+  document.getElementById('bagForm').reset();
+  document.getElementById('bagColorInput').value = '#0f766e';
+  selectBagIcon('🧳');
+  document.getElementById('deleteBagBtn').classList.add('hidden');
+  openModal('bagFormModal');
+});
+
+window.openEditBag = (bagId) => {
+  const b = state.currentTrip.bags.find((x) => x.id === bagId);
+  if (!b) return;
+  document.getElementById('bagFormTitle').textContent = 'Edit Bag Details';
+  document.getElementById('editBagId').value = String(b.id);
+  document.getElementById('bagNameInput').value = b.name;
+  document.getElementById('bagTypeInput').value = b.bag_type;
+  document.getElementById('bagTagCodeInput').value = b.tag_code || '';
+  document.getElementById('bagNotesInput').value = b.notes || '';
+  document.getElementById('bagColorInput').value = b.color || '#475569';
+  selectBagIcon(b.icon || '🧳');
+  document.getElementById('deleteBagBtn').classList.remove('hidden');
+  openModal('bagFormModal');
 };
 
-// Add Bag Modal
-document.getElementById('openAddBagBtn').addEventListener('click', () => openModal('addBagModal'));
-document.getElementById('addBagForm').addEventListener('submit', async (e) => {
+document.getElementById('bagForm').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const bag = await api(`/api/trips/${state.currentTrip.id}/bags`, {
-    method: 'POST',
-    body: JSON.stringify({
-      name: document.getElementById('newBagName').value,
-      bag_type: document.getElementById('newBagType').value,
-      color: document.getElementById('newBagColor').value,
-      owner_name: 'Shared',
-    }),
-  });
-  state.currentTrip.bags.push(bag);
-  state.activeBagId = bag.id;
-  e.target.reset();
-  closeModal('addBagModal');
-  renderTripDetail();
-  showToast(`Added "${bag.name}" and set as active bag!`);
+  const editId = document.getElementById('editBagId').value;
+  const payload = {
+    name: document.getElementById('bagNameInput').value,
+    bag_type: document.getElementById('bagTypeInput').value,
+    tag_code: document.getElementById('bagTagCodeInput').value,
+    notes: document.getElementById('bagNotesInput').value,
+    icon: state.selectedBagIcon,
+    color: document.getElementById('bagColorInput').value,
+    owner_name: 'Shared',
+  };
+
+  if (editId) {
+    await api(`/api/trips/${state.currentTrip.id}/bags/${editId}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    showToast('Bag updated!');
+  } else {
+    const bag = await api(`/api/trips/${state.currentTrip.id}/bags`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    if (bag) state.activeBagId = bag.id;
+    showToast(`Added "${payload.name}"!`);
+  }
+  closeModal('bagFormModal');
+  await loadTripDetail(state.currentTrip.id, { preserveScroll: true });
+});
+
+document.getElementById('deleteBagBtn').addEventListener('click', async () => {
+  const editId = document.getElementById('editBagId').value;
+  if (!editId || !confirm('Delete this bag? Items inside will become unassigned.')) return;
+  await api(`/api/trips/${state.currentTrip.id}/bags/${editId}`, { method: 'DELETE' });
+  closeModal('bagFormModal');
+  await loadTripDetail(state.currentTrip.id, { preserveScroll: true });
+  showToast('Bag deleted');
 });
 
 // Quick Add Item
@@ -696,7 +985,6 @@ document.getElementById('addCatalogForm').addEventListener('submit', async (e) =
 
 (async function init() {
   updateOnlineStatus();
-  // Default trip dates: next Friday to Sunday
   const today = new Date();
   const s = new Date(today.getTime() + 5 * 86400000);
   const e = new Date(today.getTime() + 9 * 86400000);

@@ -31,7 +31,7 @@ def matches_age_group(item_age_group: str, person_age_group: str) -> bool:
 
 
 def default_bags_for_trip(transport_mode: str, travelers: List[Dict[str, Any]]) -> List[Dict[str, str]]:
-    """Creates sensible default bags based on transport mode and travelers."""
+    """Creates sensible default bags with icons, short tag codes, and physical description slots."""
     bags: List[Dict[str, str]] = []
     toddlers = [t for t in travelers if t["age_group"] in ("toddler", "baby")]
     has_toddler = len(toddlers) > 0
@@ -39,8 +39,29 @@ def default_bags_for_trip(transport_mode: str, travelers: List[Dict[str, Any]]) 
     has_child = any(t["age_group"] == "child" for t in travelers)
 
     if transport_mode == "fly_checked":
-        bags.append({"name": "Checked Suitcase #1", "bag_type": "checked", "color": "#334155", "owner_name": "Shared"})
-        bags.append({"name": "Checked Suitcase #2", "bag_type": "checked", "color": "#475569", "owner_name": "Shared"})
+        bags.append(
+            {
+                "name": "Checked Suitcase #1",
+                "bag_type": "checked",
+                "color": "#334155",
+                "owner_name": "Shared",
+                "icon": "🧳",
+                "tag_code": "CHK-1",
+                "notes": "Main checked suitcase (edit to add color/ribbon)",
+            }
+        )
+        bags.append(
+            {
+                "name": "Checked Suitcase #2",
+                "bag_type": "checked",
+                "color": "#475569",
+                "owner_name": "Shared",
+                "icon": "🧳",
+                "tag_code": "CHK-2",
+                "notes": "Secondary checked suitcase",
+            }
+        )
+        co_idx = 1
         for t in travelers:
             if t["age_group"] == "adult":
                 bags.append(
@@ -49,13 +70,38 @@ def default_bags_for_trip(transport_mode: str, travelers: List[Dict[str, Any]]) 
                         "bag_type": "carry_on",
                         "color": t["color"],
                         "owner_name": t["name"],
+                        "icon": "💼",
+                        "tag_code": f"CO-{co_idx}",
+                        "notes": "Overhead bin carry-on",
                     }
                 )
+                co_idx += 1
         if has_toddler:
-            bags.append({"name": "Diaper / Toddler Backpack", "bag_type": "personal", "color": "#059669", "owner_name": toddler_owner})
+            bags.append(
+                {
+                    "name": "Diaper / Toddler Backpack",
+                    "bag_type": "personal",
+                    "color": "#059669",
+                    "owner_name": toddler_owner,
+                    "icon": "🍼",
+                    "tag_code": "DIAPER",
+                    "notes": "Under-seat toddler essentials",
+                }
+            )
         if has_child:
-            bags.append({"name": "Kids' Carry-On Backpack", "bag_type": "personal", "color": "#7c3aed", "owner_name": "Kids"})
+            bags.append(
+                {
+                    "name": "Kids' Carry-On Backpack",
+                    "bag_type": "personal",
+                    "color": "#7c3aed",
+                    "owner_name": "Kids",
+                    "icon": "🎒",
+                    "tag_code": "KIDS",
+                    "notes": "Under-seat activities, tablet & snacks",
+                }
+            )
     elif transport_mode == "fly_carry_on":
+        co_idx = 1
         for t in travelers:
             if t["age_group"] in ("adult", "child"):
                 bags.append(
@@ -64,17 +110,71 @@ def default_bags_for_trip(transport_mode: str, travelers: List[Dict[str, Any]]) 
                         "bag_type": "carry_on",
                         "color": t["color"],
                         "owner_name": t["name"],
+                        "icon": "💼" if t["age_group"] == "adult" else "🎒",
+                        "tag_code": f"CO-{co_idx}",
+                        "notes": "Carry-on bag",
                     }
                 )
+                co_idx += 1
         if has_toddler:
-            bags.append({"name": "Diaper / Toddler Backpack", "bag_type": "personal", "color": "#059669", "owner_name": toddler_owner})
+            bags.append(
+                {
+                    "name": "Diaper / Toddler Backpack",
+                    "bag_type": "personal",
+                    "color": "#059669",
+                    "owner_name": toddler_owner,
+                    "icon": "🍼",
+                    "tag_code": "DIAPER",
+                    "notes": "Under-seat toddler essentials",
+                }
+            )
     else:
         # Road trip / Car
-        bags.append({"name": "Main Family Suitcase", "bag_type": "car", "color": "#334155", "owner_name": "Shared"})
-        bags.append({"name": "Kids' Clothes Bag", "bag_type": "car", "color": "#7c3aed", "owner_name": "Kids"})
-        bags.append({"name": "Car Cabin / Snacks Bag", "bag_type": "personal", "color": "#d97706", "owner_name": "Shared"})
+        bags.append(
+            {
+                "name": "Main Family Suitcase",
+                "bag_type": "car",
+                "color": "#334155",
+                "owner_name": "Shared",
+                "icon": "🧳",
+                "tag_code": "TRUNK-1",
+                "notes": "Main trunk suitcase",
+            }
+        )
+        bags.append(
+            {
+                "name": "Kids' Clothes Bag",
+                "bag_type": "car",
+                "color": "#7c3aed",
+                "owner_name": "Kids",
+                "icon": "🎒",
+                "tag_code": "KIDS",
+                "notes": "Kids' clothes duffel/bag",
+            }
+        )
+        bags.append(
+            {
+                "name": "Car Cabin / Snacks Bag",
+                "bag_type": "personal",
+                "color": "#d97706",
+                "owner_name": "Shared",
+                "icon": "🚗",
+                "tag_code": "CABIN",
+                "notes": "Keep within reach in cabin",
+            }
+        )
         if has_toddler:
-            bags.append({"name": "Diaper / Toddler Bag", "bag_type": "personal", "color": "#059669", "owner_name": toddler_owner})
+            bags.append(
+                {
+                    "name": "Diaper / Toddler Bag",
+                    "bag_type": "personal",
+                    "color": "#059669",
+                    "owner_name": toddler_owner,
+                    "icon": "🍼",
+                    "tag_code": "DIAPER",
+                    "notes": "Accessible in car cabin",
+                }
+            )
 
     return bags
 
@@ -100,23 +200,16 @@ def build_trip_items(
     weather_set = set(weather_triggers)
 
     for item in catalog:
-        # 1. Weather filter
         if item["weather_trigger"] and item["weather_trigger"] not in weather_set:
             continue
-
-        # 2. Optional activity tag filter
         if item["optional_tag"] and item["optional_tag"] not in optional_set:
             continue
-
-        # 3. Transport filter
         tm = item["transport_mode"]
         if tm:
             if tm == "fly_any" and transport_mode not in ("fly_carry_on", "fly_checked"):
                 continue
             elif tm != "fly_any" and tm != transport_mode:
                 continue
-
-        # 4. Lodging filter
         if item["lodging_type"] and item["lodging_type"] != lodging_type:
             continue
 
@@ -164,7 +257,6 @@ def build_trip_items(
             )
             continue
 
-        # scope == 'person'
         for person in travelers:
             if item["person_id"] is not None and item["person_id"] != person["id"]:
                 continue

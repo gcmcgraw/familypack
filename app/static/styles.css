@@ -38,6 +38,23 @@ header.topbar {
 }
 
 .brand { font-size: 1.15rem; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+.header-badges { display: flex; align-items: center; gap: 8px; }
+
+.live-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+  display: none;
+  align-items: center;
+  gap: 5px;
+}
+.live-badge.show { display: inline-flex; }
+.live-dot { width: 7px; height: 7px; border-radius: 50%; background: #4ade80; }
+.live-badge.reconnecting .live-dot { background: #fbbf24; }
+
 .offline-badge {
   background: #f59e0b;
   color: #fff;
@@ -154,6 +171,7 @@ input[type="text"], input[type="date"], input[type="number"], select {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
   font-size: 0.78rem;
   font-weight: 700;
   color: var(--primary-dark);
@@ -177,7 +195,22 @@ input[type="text"], input[type="date"], input[type="number"], select {
   color: #fff;
   border-color: var(--text);
 }
-.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.tag-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.09);
+  letter-spacing: 0.02em;
+}
+.bag-pill.active-target .tag-code,
+.bag-assign-btn.assigned .tag-code {
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
 
 .weather-box {
   background: #eff6ff;
@@ -207,7 +240,7 @@ input[type="text"], input[type="date"], input[type="number"], select {
   border-bottom: 1px solid #f1f5f9;
 }
 .item-row:last-child { border-bottom: none; }
-.item-row.packed { opacity: 0.62; }
+.item-row.packed { opacity: 0.65; }
 .item-row.packed .item-name { text-decoration: line-through; }
 
 .item-check {
@@ -229,15 +262,27 @@ input[type="text"], input[type="date"], input[type="number"], select {
 }
 .badge-person { color: #fff; }
 .badge-carryon { background: #fef3c7; color: #92400e; }
+.badge-partial { background: #ffedd5; color: #9a3412; }
 .badge-warn { background: #fee2e2; color: #b91c1c; }
 
+.bag-chips-col {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  max-width: 44%;
+}
+
 .bag-assign-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   border: 1px dashed #cbd5e1;
   background: #f8fafc;
   color: var(--muted);
   border-radius: 999px;
-  padding: 4px 10px;
-  font-size: 0.75rem;
+  padding: 4px 9px;
+  font-size: 0.74rem;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -245,6 +290,51 @@ input[type="text"], input[type="date"], input[type="number"], select {
 .bag-assign-btn.assigned {
   border-style: solid;
   color: #fff;
+}
+
+/* Split Modal Stepper Rows */
+.split-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #f8fafc;
+}
+.split-bag-info { flex: 1; min-width: 0; }
+.split-controls { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.split-controls input[type="number"] {
+  width: 56px;
+  text-align: center;
+  padding: 5px;
+  font-weight: 700;
+}
+.stepper-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #fff;
+  font-weight: 700;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.icon-picker { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.icon-opt {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #fff;
+  font-size: 1.15rem;
+  cursor: pointer;
+}
+.icon-opt.selected {
+  border-color: var(--primary);
+  background: var(--primary-soft);
 }
 
 .progress-track {
@@ -271,7 +361,7 @@ input[type="text"], input[type="date"], input[type="number"], select {
   border-radius: 10px;
   font-size: 0.85rem;
   font-weight: 600;
-  z-index: 50;
+  z-index: 70;
   max-width: 92vw;
   box-shadow: 0 6px 18px rgba(0,0,0,0.25);
   display: none;
@@ -294,9 +384,9 @@ input[type="text"], input[type="date"], input[type="number"], select {
   background: #fff;
   border-radius: var(--radius);
   padding: 18px;
-  max-width: 480px;
+  max-width: 520px;
   width: 100%;
-  max-height: 85vh;
+  max-height: 88vh;
   overflow-y: auto;
 }
 
