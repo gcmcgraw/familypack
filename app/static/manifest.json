@@ -1,0 +1,17 @@
+{
+  "name": "FamilyPack — Smart Family Packing List",
+  "short_name": "FamilyPack",
+  "description": "Self-hosted family packing list with weather forecasts, bag tracking, and carry-on contingency kits.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f766e",
+  "icons": [
+    {
+      "src": "/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

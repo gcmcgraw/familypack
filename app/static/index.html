@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f766e" />
+  <title>FamilyPack — Smart Family Packing List</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span>🧳</span>
+      <span>FamilyPack</span>
+    </div>
+    <span id="offlineBadge" class="offline-badge">Offline Mode</span>
+  </header>
+
+  <main class="container">
+    <!-- VIEW: TRIPS LIST & NEW TRIP -->
+    <section id="view-trips">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <h2 style="margin:0;font-size:1.15rem;">Plan a New Trip</h2>
+          <button id="toggleNewTripBtn" class="btn btn-primary btn-sm">+ New Trip</button>
+        </div>
+
+        <form id="newTripForm" class="hidden" style="margin-top:12px;">
+          <div class="grid-2">
+            <label class="field">Trip Name
+              <input type="text" id="tripName" placeholder="e.g., Spring Break Beach" required />
+            </label>
+            <label class="field">Destination (for weather)
+              <input type="text" id="tripDestination" placeholder="e.g., Orlando, FL" required />
+            </label>
+            <label class="field">Start Date
+              <input type="date" id="tripStart" required />
+            </label>
+            <label class="field">End Date
+              <input type="date" id="tripEnd" required />
+            </label>
+            <label class="field">How Are You Traveling?
+              <select id="tripTransport">
+                <option value="car">Road Trip (Car)</option>
+                <option value="fly_checked">Fly — With Checked Bags (+ Carry-On Delay Contingency)</option>
+                <option value="fly_carry_on">Fly — Carry-On Only</option>
+              </select>
+            </label>
+            <label class="field">Lodging
+              <select id="tripLodging">
+                <option value="hotel">Hotel</option>
+                <option value="rental">Airbnb / Vacation Rental</option>
+                <option value="family">Staying with Family</option>
+                <option value="camping">Camping</option>
+              </select>
+            </label>
+          </div>
+
+          <div style="margin-top:12px;">
+            <div style="font-size:0.82rem;font-weight:600;color:var(--muted);">Who is going?</div>
+            <div id="travelerChips" class="chip-row"></div>
+          </div>
+
+          <div style="margin-top:12px;">
+            <div style="font-size:0.82rem;font-weight:600;color:var(--muted);">Optional Activities & Gear</div>
+            <div id="optionalTagChips" class="chip-row">
+              <span class="chip" data-tag="swim">🏊 Swim / Pool / Beach</span>
+              <span class="chip" data-tag="hiking">🥾 Hiking</span>
+              <span class="chip" data-tag="fancy">👗 Fancy Dinner</span>
+              <span class="chip" data-tag="snow">❄️ Snow / Ski</span>
+              <span class="chip" data-tag="work">💻 Work / Laptop</span>
+              <span class="chip" data-tag="baby_gear">🍼 Pack-n-Play / Extra Baby Gear</span>
+            </div>
+          </div>
+
+          <div style="margin-top:12px;display:flex;align-items:center;gap:8px;">
+            <input type="checkbox" id="tripLaundry" style="width:18px;height:18px;" />
+            <label for="tripLaundry" style="font-size:0.88rem;font-weight:600;">Laundry available at destination (caps clothes at 6 days)</label>
+          </div>
+
+          <div style="margin-top:14px;display:flex;gap:8px;">
+            <button type="submit" class="btn btn-primary" id="createTripSubmit">Generate Packing List</button>
+            <button type="button" class="btn btn-secondary" id="cancelNewTripBtn">Cancel</button>
+          </div>
+        </form>
+      </div>
+
+      <h3 style="margin:14px 0 8px;font-size:1rem;color:var(--muted);">Your Trips</h3>
+      <div id="tripsList"></div>
+    </section>
+
+    <!-- VIEW: ACTIVE TRIP CHECKLIST -->
+    <section id="view-trip-detail" class="hidden">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;" class="no-print">
+        <button id="backToTripsBtn" class="btn btn-secondary btn-sm">← All Trips</button>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button id="refreshWeatherBtn" class="btn btn-secondary btn-sm">🌤 Refresh Weather</button>
+          <button id="printListBtn" class="btn btn-secondary btn-sm">🖨 Print</button>
+          <button id="openReviewBtn" class="btn btn-primary btn-sm">✓ Post-Trip Review</button>
+        </div>
+      </div>
+
+      <div id="tripHeaderCard" class="card"></div>
+      <div id="tripWeatherCard"></div>
+      <div id="tripContingencyBanner"></div>
+
+      <!-- Sticky Active Bag Bar -->
+      <div id="activeBagBar" class="active-bag-bar no-print">
+        <div class="label-row">
+          <span>🎒 Currently Packing Into (auto-tags checked items):</span>
+          <button id="openAddBagBtn" class="btn btn-secondary btn-sm">+ Bag</button>
+        </div>
+        <div id="activeBagPills" class="chip-row"></div>
+      </div>
+
+      <!-- Filter Tabs -->
+      <div id="filterTabs" class="chip-row no-print" style="margin-bottom:12px;"></div>
+
+      <!-- Quick Add Item -->
+      <div class="card no-print" style="padding:12px;">
+        <form id="quickAddForm" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <input type="text" id="quickItemName" placeholder="Add an item to this trip..." required style="flex:2;min-width:160px;" />
+          <select id="quickItemPerson" style="flex:1;min-width:110px;"></select>
+          <input type="number" id="quickItemQty" value="1" min="1" style="width:68px;" />
+          <label style="font-size:0.78rem;display:flex;align-items:center;gap:4px;">
+            <input type="checkbox" id="quickSaveCatalog" /> Save to Catalog
+          </label>
+          <button type="submit" class="btn btn-primary btn-sm">Add</button>
+        </form>
+      </div>
+
+      <div id="tripItemsContainer"></div>
+    </section>
+
+    <!-- VIEW: PEOPLE MANAGEMENT -->
+    <section id="view-people" class="hidden">
+      <div class="card">
+        <h2 style="margin:0 0 10px;font-size:1.1rem;">Family & Travelers</h2>
+        <div id="peopleList"></div>
+      </div>
+      <div class="card">
+        <h3 style="margin:0 0 10px;font-size:1rem;">Add Traveler</h3>
+        <form id="addPersonForm" class="grid-2">
+          <label class="field">Name
+            <input type="text" id="personName" placeholder="e.g., Grandma" required />
+          </label>
+          <label class="field">Role
+            <input type="text" id="personRole" placeholder="e.g., Guest, Kid" required />
+          </label>
+          <label class="field">Age Group (drives default items)
+            <select id="personAgeGroup">
+              <option value="adult">Adult</option>
+              <option value="child">Child</option>
+              <option value="toddler">Toddler</option>
+              <option value="baby">Baby</option>
+            </select>
+          </label>
+          <label class="field">Badge Color
+            <input type="color" id="personColor" value="#0284c7" style="height:40px;width:100%;" />
+          </label>
+          <div style="grid-column:1 / -1;">
+            <button type="submit" class="btn btn-primary">Add Traveler</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- VIEW: MASTER CATALOG -->
+    <section id="view-catalog" class="hidden">
+      <div class="card">
+        <h2 style="margin:0 0 10px;font-size:1.1rem;">Add Master Catalog Item</h2>
+        <form id="addCatalogForm" class="grid-2">
+          <label class="field">Item Name
+            <input type="text" id="catName" placeholder="e.g., Travel Sound Machine" required />
+          </label>
+          <label class="field">Category
+            <input type="text" id="catCategory" value="General" required />
+          </label>
+          <label class="field">Owner Scope
+            <select id="catScope">
+              <option value="person">Per Person</option>
+              <option value="shared">Shared Family Item (1 per trip)</option>
+              <option value="house">Pre-Departure House Prep</option>
+            </select>
+          </label>
+          <label class="field">Age Group
+            <select id="catAgeGroup">
+              <option value="all">Everyone</option>
+              <option value="adult">Adults Only</option>
+              <option value="child">Children Only</option>
+              <option value="toddler">Toddlers Only</option>
+              <option value="kid">All Kids (Child + Toddler)</option>
+            </select>
+          </label>
+          <label class="field">Quantity Rule
+            <select id="catQtyRule">
+              <option value="fixed">Fixed per trip</option>
+              <option value="per_day">1 per day</option>
+              <option value="days_plus_1">Days + 1 buffer</option>
+              <option value="half_days">1 per 2 days</option>
+              <option value="toddler_2x">2 per day (Toddler)</option>
+              <option value="diapers">Diapers (6/day + 6)</option>
+            </select>
+          </label>
+          <label class="field">Weather Trigger
+            <select id="catWeather">
+              <option value="">Always (Any Weather)</option>
+              <option value="hot">Hot (78°F+)</option>
+              <option value="cool">Cool (55°F or below)</option>
+              <option value="freezing">Freezing (38°F or below)</option>
+              <option value="rain">Rain Expected</option>
+              <option value="temp_swing">Wide Temp Swing (25°F+)</option>
+            </select>
+          </label>
+          <label class="field">Optional Activity Tag
+            <select id="catOptional">
+              <option value="">Core Item (Always included)</option>
+              <option value="swim">Swim / Pool / Beach</option>
+              <option value="hiking">Hiking</option>
+              <option value="fancy">Fancy Dinner</option>
+              <option value="snow">Snow / Ski</option>
+              <option value="work">Work / Laptop</option>
+              <option value="baby_gear">Baby Gear</option>
+            </select>
+          </label>
+          <label class="field">Packing Stage
+            <select id="catStage">
+              <option value="early">Pack Early</option>
+              <option value="last_minute">Morning-Of / Last-Minute</option>
+              <option value="house_prep">House Prep</option>
+            </select>
+          </label>
+          <div style="grid-column:1 / -1;display:flex;gap:16px;flex-wrap:wrap;align-items:center;">
+            <label style="font-size:0.85rem;display:flex;align-items:center;gap:6px;">
+              <input type="checkbox" id="catCarryOn" /> Must go in Carry-On (warns if checked)
+            </label>
+            <label style="font-size:0.85rem;display:flex;align-items:center;gap:6px;">
+              <input type="checkbox" id="catLaundryCap" /> Cap quantity when laundry is available
+            </label>
+          </div>
+          <div style="grid-column:1 / -1;">
+            <button type="submit" class="btn btn-primary">Save to Master Catalog</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="card">
+        <h3 style="margin:0 0 10px;font-size:1rem;">Master Items (<span id="catalogCount">0</span>)</h3>
+        <div id="catalogList"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal: Bag Quick-Picker -->
+  <div id="bagPickerModal" class="modal-backdrop">
+    <div class="modal">
+      <h3 style="margin:0 0 8px;">Assign Bag</h3>
+      <p id="bagPickerItemTitle" style="margin:0 0 12px;color:var(--muted);font-size:0.88rem;"></p>
+      <div id="bagPickerOptions" style="display:flex;flex-direction:column;gap:8px;"></div>
+      <div style="margin-top:14px;text-align:right;">
+        <button class="btn btn-secondary btn-sm" onclick="closeModal('bagPickerModal')">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Add Bag -->
+  <div id="addBagModal" class="modal-backdrop">
+    <div class="modal">
+      <h3 style="margin:0 0 10px;">Add Bag to Trip</h3>
+      <form id="addBagForm" style="display:flex;flex-direction:column;gap:10px;">
+        <label class="field">Bag Name
+          <input type="text" id="newBagName" placeholder="e.g., Blue Hard-Shell Suitcase" required />
+        </label>
+        <label class="field">Bag Type
+          <select id="newBagType">
+            <option value="checked">Checked Suitcase</option>
+            <option value="carry_on">Carry-On Roller / Duffel</option>
+            <option value="personal">Personal Item / Backpack / Diaper Bag</option>
+            <option value="car">Car / Trunk Bag</option>
+          </select>
+        </label>
+        <label class="field">Color Tag
+          <input type="color" id="newBagColor" value="#0f766e" style="height:38px;width:100%;" />
+        </label>
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px;">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('addBagModal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Add Bag</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Post-Trip Review -->
+  <div id="reviewModal" class="modal-backdrop">
+    <div class="modal">
+      <h3 style="margin:0 0 6px;">Post-Trip Feedback</h3>
+      <p style="margin:0 0 12px;font-size:0.85rem;color:var(--muted);">Improve future lists by logging what you forgot or didn't touch.</p>
+      <label class="field" style="margin-bottom:10px;">Wish we had packed (comma-separated — adds to Master Catalog):
+        <input type="text" id="reviewForgotten" placeholder="e.g., Nightlight, Extra phone cable" />
+      </label>
+      <div style="font-size:0.82rem;font-weight:600;color:var(--muted);margin-bottom:6px;">Check any items you packed but didn't use:</div>
+      <div id="reviewUnusedList" style="max-height:220px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;padding:8px;"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">
+        <button class="btn btn-secondary" onclick="closeModal('reviewModal')">Cancel</button>
+        <button id="submitReviewBtn" class="btn btn-primary">Save Feedback & Complete Trip</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <nav class="bottom-nav no-print">
+    <button data-nav="trips" class="active">🧳 Trips</button>
+    <button data-nav="people">👨‍👩‍👧‍👧 Family</button>
+    <button data-nav="catalog">📋 Catalog</button>
+  </nav>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
