@@ -1,0 +1,17 @@
+services:
+  familypack:
+    build: .
+    container_name: familypack
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8080}:8080"
+    volumes:
+      - ./data:/data
+    environment:
+      - DB_PATH=${DB_PATH:-/data/familypack.db}
+      - SEED_PEOPLE=${SEED_PEOPLE:-}
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
